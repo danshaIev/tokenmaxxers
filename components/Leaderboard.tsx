@@ -48,7 +48,7 @@ function GithubLink({
       href={`https://github.com/${username}`}
       target="_blank"
       rel="noopener noreferrer"
-      className="group inline-flex min-w-0 items-center gap-2.5"
+      className="group flex min-w-0 flex-1 items-center gap-2.5"
     >
       <Avatar src={avatar} username={username} size={size} />
       <span className="flex min-w-0 flex-col">
@@ -71,15 +71,15 @@ export function Leaderboard({ rows }: { rows: Maxxer[] }) {
     <>
       {/* Desktop: real table */}
       <Card className="hidden overflow-hidden md:block">
-        <table className="w-full border-collapse text-left">
+        <table className="w-full table-fixed border-collapse text-left">
           <thead>
             <tr className="text-xs uppercase tracking-wider text-tm-dim">
               <th className="w-14 py-3 pl-5 pr-2 font-medium">#</th>
               <th className="px-3 py-3 font-medium">Developer</th>
-              <th className="px-3 py-3 text-right font-medium">Total tokens</th>
-              <th className="px-3 py-3 font-medium">Tools</th>
-              <th className="px-3 py-3 text-right font-medium">Sessions</th>
-              <th className="px-3 py-3 text-right font-medium">Lines</th>
+              <th className="w-28 px-3 py-3 text-right font-medium">Tokens</th>
+              <th className="w-44 px-3 py-3 font-medium">Tools</th>
+              <th className="w-24 px-3 py-3 text-right font-medium">Sessions</th>
+              <th className="w-20 px-3 py-3 text-right font-medium">Lines</th>
               <th className="w-24 px-3 py-3" />
             </tr>
           </thead>
@@ -94,7 +94,7 @@ export function Leaderboard({ rows }: { rows: Maxxer[] }) {
                   <td className="py-3.5 pl-5 pr-2">
                     <RankBadge rank={rank} />
                   </td>
-                  <td className="max-w-0 px-3 py-3.5">
+                  <td className="px-3 py-3.5">
                     <GithubLink
                       username={row.github_username}
                       avatar={row.github_avatar_url}
