@@ -1,67 +1,65 @@
 # tokenmaxxers.dev
 
-Public leaderboard for Claude Code token maxxers. One curl command to sync local stats.
+Everyone says they basically live in Claude Code. Cool. Prove it.
 
-## Sync (users)
+tokenmaxxers.dev is a public leaderboard for agentic-coding token spend. One command reads how much you've actually burned across **Claude Code, Codex, and Cursor** and drops you on the board. No more larping. The numbers don't lie, and now neither do you.
+
+## Join the board
 
 ```bash
 curl -fsSL https://tokenmaxxers.dev/sync.sh | bash
 ```
 
-Preview without uploading:
+It counts your local usage, asks GitHub who you are (read-only), and ranks you. About ten seconds. Want to look before you leap:
 
 ```bash
 curl -fsSL https://tokenmaxxers.dev/sync.sh | bash -s -- --dry-run
 ```
 
-Requires: Claude Code (`~/.claude/stats-cache.json`), `python3`, `gh auth login`.
+## What leaves your machine
 
-## Dev setup
+Counts and categories. That's the entire list.
 
-```bash
-cd apps/tokenmaxxers
-pnpm install   # or npm install
-cp .env.example .env.local
-# Fill SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
-```
+- ✅ token totals (input / output / cache / reasoning), per model
+- ✅ session, message, and tool-call counts
+- ✅ which languages you edit (file extensions only)
+- ✅ when you code (hour of day, by day)
+- ❌ your prompts, your code, your file contents
+- ❌ file names, paths, or project names
+- ❌ your GitHub token
 
-Run migration in Supabase SQL editor: `supabase/migrations/001_maxxers.sql`
+Don't take my word for it. [Read the script](https://github.com/danshaIev/tokenmaxxers/blob/main/public/sync.sh). It is the exact file the curl runs.
 
-```bash
-pnpm dev
-pnpm test
-```
+## The token thing
 
-Local sync against dev server:
+An earlier version of this script piped your full GitHub token to the server. That is the keys to your entire account, handed over for a leaderboard. It's gone.
 
-```bash
-TOKENMAXXERS_API=http://localhost:3000 bash public/sync.sh --dry-run
-```
+Identity is now a GitHub **device-flow** login scoped to `read:user`. The token it mints cannot read your code, push, or delete anything. It only confirms your username, and your real token never leaves your laptop. If a fork of this ever asks for `gh auth token`, close the terminal and walk away.
 
-## Deploy (Vercel)
+## Anti-cheat
 
-**Live:** https://tokenmaxxers.vercel.app (production)
+People tried. So:
 
-**Custom domain:** `tokenmaxxers.dev` — add DNS A record → `76.76.21.21`
+- You can only write your own row (verified GitHub identity).
+- A verified handle cannot be overwritten by an impostor.
+- Ranking tokens are recomputed server-side from per-model data, so you cannot just POST `999999999999`.
+- Absurd numbers get rejected. Suspicious ones get benched.
 
-Supabase project: `tokenmaxxers` (`hcofdfqpqjadywjinifq`)
+Could you inflate your own stats by hand-editing local files? Sure. But then you are cheating at a contest that measures how many tokens you wasted. Seek help.
 
-Env vars are set on Vercel. To redeploy after changes:
+## Your title
 
-```bash
-vercel deploy --prod
-```
+The board hands you a name based on how you actually code. Cache-Read Gremlin. 3AM Prompt Goblin. Tab-Complete Cowboy. Single-Model Monk. You do not pick it. It picks you.
 
-Dogfood (after DNS or use vercel URL):
+## Run it yourself
 
 ```bash
-TOKENMAXXERS_API=https://tokenmaxxers.vercel.app bash public/sync.sh --dry-run
-curl -fsSL https://tokenmaxxers.vercel.app/sync.sh | bash
+npm install
+npm run dev
 ```
 
-## Architecture
+Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `NEXT_PUBLIC_SITE_URL` in `.env.local`; migrations are in `supabase/migrations`. Stack is Next.js + Supabase + Vercel, and the collector is one bash + python script with nothing to install beyond `python3` and `gh`.
 
-- `public/sync.sh` — reads local stats, opt-in prompt, POST via `gh auth token`
-- `POST /api/sync` — verifies GitHub token, upserts to Supabase
-- `GET /api/leaderboard` — public rankings
-- No code or transcripts uploaded — aggregates only
+## License
+
+[MIT](./LICENSE). Larp responsibly.

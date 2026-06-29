@@ -31,6 +31,7 @@ export interface ClaudeUsage {
   toolCalls: number
   projectCount: number
   models: Record<string, ModelTokens>
+  byExt?: Record<string, number> // file-extension -> edit count (language mix only)
   firstDate?: string // YYYY-MM-DD
   lastDate?: string
 }
@@ -44,6 +45,7 @@ export interface CodexUsage {
   sessions: number
   toolCalls: number
   models: Record<string, ModelTokens>
+  byExt?: Record<string, number> // file-extension -> apply_patch count (language mix only)
   firstDate?: string
   lastDate?: string
 }

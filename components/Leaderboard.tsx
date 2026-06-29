@@ -79,7 +79,7 @@ export function Leaderboard({ rows }: { rows: Maxxer[] }) {
               <th className="w-28 px-3 py-3 text-right font-medium">Tokens</th>
               <th className="w-44 px-3 py-3 font-medium">Tools</th>
               <th className="w-24 px-3 py-3 text-right font-medium">Sessions</th>
-              <th className="w-20 px-3 py-3 text-right font-medium">Lines</th>
+              <th className="w-28 px-3 py-3 text-right font-medium">Messages</th>
               <th className="w-24 px-3 py-3" />
             </tr>
           </thead>
@@ -114,7 +114,7 @@ export function Leaderboard({ rows }: { rows: Maxxer[] }) {
                     {formatInt(row.total_sessions)}
                   </td>
                   <td className="px-3 py-3.5 text-right tabular-nums text-tm-dim">
-                    {formatInt(row.total_lines_accepted)}
+                    {formatInt(row.total_messages)}
                   </td>
                   <td className="px-3 py-3.5 text-right">
                     <Link
@@ -163,7 +163,7 @@ export function Leaderboard({ rows }: { rows: Maxxer[] }) {
                 <div className="mt-4 flex items-center justify-between border-t border-tm-line pt-3 text-sm text-tm-dim">
                   <span className="tabular-nums">
                     {formatInt(row.total_sessions)} sessions ·{' '}
-                    {formatInt(row.total_lines_accepted)} lines
+                    {formatInt(row.total_messages)} msgs
                   </span>
                   <Link
                     href={`/u/${row.github_username}`}

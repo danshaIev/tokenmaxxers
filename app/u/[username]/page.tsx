@@ -58,6 +58,34 @@ export async function generateMetadata({ params }: Props) {
   }
 }
 
+/** file-extension counts -> sorted ".ext" BarList items (language mix). */
+function toExtItems(
+  byExt: Record<string, number> | undefined,
+): Array<{ label: string; value: number }> {
+  return byExt
+    ? Object.entries(byExt)
+        .map(([ext, count]) => ({ label: `.${ext}`, value: count }))
+        .sort((a, b) => b.value - a.value)
+    : []
+}
+
+/** "Language mix" bar shared by every tool card. Renders nothing when empty. */
+function LanguageMix({
+  items,
+  color,
+}: {
+  items: Array<{ label: string; value: number }>
+  color: string
+}) {
+  if (items.length === 0) return null
+  return (
+    <div className="mt-6 border-t border-tm-line pt-5">
+      <p className="mb-4 text-xs uppercase tracking-wide text-tm-dim">Language mix</p>
+      <BarList items={items} color={color} format={(n) => n.toLocaleString('en-US')} />
+    </div>
+  )
+}
+
 function ChartCard({
   title,
   hint,
@@ -140,11 +168,9 @@ export default async function ProfilePage({ params }: Props) {
   const messages = daily.map((d) => d.messages)
   const showSpark = messages.filter((v) => v > 0).length >= 2
 
-  const extItems = cursor?.byExt
-    ? Object.entries(cursor.byExt)
-        .map(([ext, count]) => ({ label: `.${ext}`, value: count }))
-        .sort((a, b) => b.value - a.value)
-    : []
+  const claudeExtItems = toExtItems(claude?.byExt)
+  const codexExtItems = toExtItems(codex?.byExt)
+  const extItems = toExtItems(cursor?.byExt)
 
   const hasHours =
     !!usage?.hourCounts && Object.values(usage.hourCounts).some((v) => v > 0)
@@ -233,7 +259,9 @@ export default async function ProfilePage({ params }: Props) {
                   { label: 'Tool calls', value: formatInt(claude.toolCalls) },
                   { label: 'Projects', value: formatInt(claude.projectCount) },
                 ]}
-              />
+              >
+                <LanguageMix items={claudeExtItems} color={TOOL_META.claude.dot} />
+              </ToolCard>
             )}
             {codex && (
               <ToolCard
@@ -247,7 +275,9 @@ export default async function ProfilePage({ params }: Props) {
                   { label: 'Output', value: formatTokens(codex.output) },
                   { label: 'Reasoning', value: formatTokens(codex.reasoning) },
                 ]}
-              />
+              >
+                <LanguageMix items={codexExtItems} color={TOOL_META.codex.dot} />
+              </ToolCard>
             )}
             {cursor && (
               <ToolCard
@@ -261,18 +291,7 @@ export default async function ProfilePage({ params }: Props) {
                   { label: 'Suggested', value: formatInt(cursor.linesSuggested) },
                 ]}
               >
-                {extItems.length > 0 && (
-                  <div className="mt-6 border-t border-tm-line pt-5">
-                    <p className="mb-4 text-xs uppercase tracking-wide text-tm-dim">
-                      Language mix
-                    </p>
-                    <BarList
-                      items={extItems}
-                      color={TOOL_META.cursor.dot}
-                      format={(n) => n.toLocaleString('en-US')}
-                    />
-                  </div>
-                )}
+                <LanguageMix items={extItems} color={TOOL_META.cursor.dot} />
               </ToolCard>
             )}
           </div>

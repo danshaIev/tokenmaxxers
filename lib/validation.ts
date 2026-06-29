@@ -48,6 +48,10 @@ const claudeSchema = z.object({
   models: z
     .record(z.string().max(SANITY.maxKeyLength), modelTokensSchema)
     .refine((r) => Object.keys(r).length <= SANITY.maxRecordKeys, { message: 'too many keys' }),
+  byExt: z
+    .record(z.string().max(SANITY.maxKeyLength), bounded(50_000_000))
+    .refine((r) => Object.keys(r).length <= SANITY.maxRecordKeys, { message: 'too many keys' })
+    .optional(),
   firstDate: dateStr,
   lastDate: dateStr,
 })
@@ -63,6 +67,10 @@ const codexSchema = z.object({
   models: z
     .record(z.string().max(SANITY.maxKeyLength), modelTokensSchema)
     .refine((r) => Object.keys(r).length <= SANITY.maxRecordKeys, { message: 'too many keys' }),
+  byExt: z
+    .record(z.string().max(SANITY.maxKeyLength), bounded(50_000_000))
+    .refine((r) => Object.keys(r).length <= SANITY.maxRecordKeys, { message: 'too many keys' })
+    .optional(),
   firstDate: dateStr,
   lastDate: dateStr,
 })
@@ -218,9 +226,15 @@ export function validateAndSanitizeUsage(raw: unknown): UnifiedUsage {
   // Clamp the only-as-large-as-real collections.
   if (parsed.tools.claude) {
     parsed.tools.claude.models = clampRecord(parsed.tools.claude.models, SANITY.maxModels, sumModelTokens)
+    if (parsed.tools.claude.byExt) {
+      parsed.tools.claude.byExt = clampRecord(parsed.tools.claude.byExt, SANITY.maxExtensions, (n) => n)
+    }
   }
   if (parsed.tools.codex) {
     parsed.tools.codex.models = clampRecord(parsed.tools.codex.models, SANITY.maxModels, sumModelTokens)
+    if (parsed.tools.codex.byExt) {
+      parsed.tools.codex.byExt = clampRecord(parsed.tools.codex.byExt, SANITY.maxExtensions, (n) => n)
+    }
   }
   if (parsed.tools.cursor) {
     parsed.tools.cursor.byExt = clampRecord(parsed.tools.cursor.byExt, SANITY.maxExtensions, (n) => n)

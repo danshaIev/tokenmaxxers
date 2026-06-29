@@ -3,8 +3,9 @@
 #
 # PRIVACY: this reads ONLY counts/categories from your local agentic-coding tools
 # (token totals, message/session/tool-call counts, model names, hour/day buckets,
-# line-acceptance numbers, and Cursor file EXTENSIONS). It never reads or uploads
-# prompt text, code, file contents, file paths, or project names. All SQLite
+# line-acceptance numbers, and file EXTENSIONS for the per-tool language mix). It
+# never reads or uploads prompt text, code, file contents, file paths, file names,
+# or project names. All SQLite
 # access is read-only (immutable). It NEVER reads or transmits a full-scope GitHub
 # token: identity is proven with a read:user OAuth device-flow token (or, as a
 # fallback, just your username derived locally via gh).
@@ -30,14 +31,23 @@ command -v python3 >/dev/null 2>&1 || {
   exit 1
 }
 
-echo "collecting usage from claude / codex / cursor (read-only)..." >&2
+# ANSI styling — only when stderr is a real terminal, so piping `| bash` to a
+# file or another process stays free of escape codes.
+if [ -t 2 ]; then
+  C_RESET=$'\033[0m'; C_DIM=$'\033[2m'; C_BOLD=$'\033[1m'
+  C_AMBER=$'\033[38;5;214m'; C_GREEN=$'\033[38;5;42m'; C_RED=$'\033[38;5;203m'
+else
+  C_RESET=''; C_DIM=''; C_BOLD=''; C_AMBER=''; C_GREEN=''; C_RED=''
+fi
+
+echo "${C_DIM}collecting usage from claude / codex / cursor (read-only)…${C_RESET}" >&2
 
 # ---------------------------------------------------------------------------
 # 1. COLLECT — emit one UnifiedUsage (schemaVersion 2) JSON object on stdout.
 #    Each tool degrades gracefully if its data is absent.
 # ---------------------------------------------------------------------------
 PAYLOAD=$(python3 - <<'PY'
-import json, os, glob, subprocess
+import json, os, glob, re, subprocess
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser("~")
@@ -65,6 +75,29 @@ def parse_dt(s):
 def new_model():
     return {"input": 0, "output": 0, "cacheRead": 0, "cacheCreation": 0, "reasoning": 0, "messages": 0}
 
+def ext_only(path):
+    """PRIVACY: reduce a file path to ONLY its lowercased extension (no leading
+    dot, max 20 chars), or "". The path, file name, directory, project name and
+    file contents are read transiently and immediately discarded — only the bare
+    extension (e.g. "ts", "py") is ever returned or stored."""
+    try:
+        return os.path.splitext(os.path.basename(path))[1].lstrip(".").lower()[:20]
+    except Exception:
+        return ""
+
+def collect_strings(obj, out, depth=0):
+    """Flatten nested str/list/dict values into a bounded list of strings."""
+    if depth > 6 or len(out) > 5000:
+        return
+    if isinstance(obj, str):
+        out.append(obj)
+    elif isinstance(obj, list):
+        for it in obj:
+            collect_strings(it, out, depth + 1)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            collect_strings(v, out, depth + 1)
+
 claude = codex = cursor = None
 claude_daily, claude_hours = {}, {}
 codex_daily, codex_hours = {}, {}
@@ -76,6 +109,7 @@ try:
     files = glob.glob(os.path.join(proj_dir, "**", "*.jsonl"), recursive=True)
     if files:
         models, sessions, projects = {}, set(), set()
+        claude_ext = {}  # file-extension -> edit count (language mix; extension ONLY)
         tool_calls = messages = 0
         for fp in files:
             projects.add(os.path.basename(os.path.dirname(fp)))  # counted only, name never stored
@@ -114,6 +148,17 @@ try:
                             for c in content:
                                 if isinstance(c, dict) and c.get("type") == "tool_use":
                                     n_tools += 1
+                                    # For file-editing tools, take ONLY the file
+                                    # EXTENSION (e.g. "ts") for the language mix —
+                                    # never the path, file name, directory, or contents.
+                                    if c.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Create"):
+                                        ti = c.get("input")
+                                        if isinstance(ti, dict):
+                                            fpath = ti.get("file_path") or ti.get("notebook_path") or ti.get("path")
+                                            if isinstance(fpath, str):
+                                                ext = ext_only(fpath)  # extension ONLY
+                                                if ext:
+                                                    claude_ext[ext] = claude_ext.get(ext, 0) + 1
                         tool_calls += n_tools
                         sid = o.get("sessionId")
                         if sid:
@@ -140,7 +185,7 @@ try:
                 "input": ci, "output": co, "cacheRead": ccr, "cacheCreation": ccc,
                 "messages": messages, "sessions": len(sessions),
                 "toolCalls": tool_calls, "projectCount": len(projects),
-                "models": models,
+                "models": models, "byExt": claude_ext,
             }
             cdates = sorted(claude_daily.keys())
             if cdates:
@@ -160,6 +205,7 @@ try:
     files = glob.glob(os.path.join(HOME, ".codex", "sessions", "**", "rollout-*.jsonl"), recursive=True)
     if files:
         models = {}
+        codex_ext = {}  # file-extension -> apply_patch count (language mix; extension ONLY)
         sessions = tool_calls = 0
         in_sum = out_sum = reason_sum = cached_sum = 0
         for fp in files:
@@ -215,6 +261,27 @@ try:
                             if ds:
                                 d = codex_daily.setdefault(ds, {"tokens": 0, "messages": 0, "toolCalls": 0, "sessions": 0})
                                 d["toolCalls"] += 1
+                            # Best-effort language mix: pull ONLY file EXTENSIONS from
+                            # apply_patch headers ("*** Add/Update/Delete File: <path>").
+                            # The path is read transiently and immediately reduced to its
+                            # extension via ext_only() — a path/file name/contents is NEVER
+                            # placed into the payload. try/except so a schema mismatch in
+                            # any Codex version can never break the run.
+                            try:
+                                raw = p.get("arguments")
+                                if isinstance(raw, str):
+                                    try:
+                                        raw = json.loads(raw)
+                                    except Exception:
+                                        pass
+                                strings = []
+                                collect_strings(raw, strings)
+                                for mm in re.finditer(r"\*\*\* (?:Add|Update|Delete) File: (.+)", "\n".join(strings)):
+                                    ex = ext_only(mm.group(1).strip())  # extension ONLY
+                                    if ex:
+                                        codex_ext[ex] = codex_ext.get(ex, 0) + 1
+                            except Exception:
+                                pass
                         elif ptype == "agent_message":
                             m = models.setdefault(cur_model, new_model())
                             m["messages"] += 1
@@ -236,6 +303,8 @@ try:
                 "sessions": sessions, "toolCalls": tool_calls,
                 "models": models,
             }
+            if codex_ext:
+                codex["byExt"] = codex_ext  # language mix — extensions only, when present
             xdates = sorted(codex_daily.keys())
             if xdates:
                 codex["firstDate"] = xdates[0]
@@ -412,16 +481,21 @@ NTOOLS=$(printf '%s' "$PAYLOAD" | python3 -c 'import json,sys; print(len(json.lo
 printf '%s' "$PAYLOAD" | python3 -c '
 import json,sys
 d=json.load(sys.stdin); t=d.get("totals",{})
+tty=sys.stderr.isatty()
+def s(code): return code if tty else ""
+R=s("\033[0m"); B=s("\033[1m"); D=s("\033[2m"); A=s("\033[38;5;214m")
 def fmt(n):
-    for u,s in ((1e9,"B"),(1e6,"M"),(1e3,"K")):
-        if n>=u: return "%.1f%s"%(n/u,s)
+    for u,x in ((1e9,"B"),(1e6,"M"),(1e3,"K")):
+        if n>=u: return "%.1f%s"%(n/u,x)
     return str(n)
-print("  tools:   "+(", ".join(d.get("toolsPresent",[])) or "none"))
-print("  tokens:  "+fmt(t.get("tokens",0)))
-print("  sessions %s   messages %s   tool calls %s"%(t.get("sessions",0),t.get("messages",0),t.get("toolCalls",0)))
-print("  lines accepted: %s"%t.get("linesAccepted",0))
+tools=", ".join(d.get("toolsPresent",[])) or "none"
+print("  %stools%s      %s%s%s"%(D,R,A,tools,R))
+print("  %stokens%s     %s%s%s"%(D,R,B+A,fmt(t.get("tokens",0)),R))
+print("  %ssessions%s %s%s%s   %smessages%s %s%s%s   %stool calls%s %s%s%s"%(D,R,B,format(t.get("sessions",0),","),R,D,R,B,format(t.get("messages",0),","),R,D,R,B,format(t.get("toolCalls",0),","),R))
+la=t.get("linesAccepted",0)
+if la: print("  %slines accepted%s %s%s%s"%(D,R,B,format(la,","),R))
 m=d.get("topModel")
-if m: print("  top model: "+m)
+if m: print("  %stop model%s  %s%s%s"%(D,R,A,m,R))
 ' >&2
 
 if [[ "${NTOOLS:-0}" == "0" ]]; then
@@ -437,7 +511,7 @@ fi
 # ---------------------------------------------------------------------------
 # 2. IDENTITY — prove WHO without ever sending a code/push-capable token.
 # ---------------------------------------------------------------------------
-echo "resolving identity..." >&2
+echo "${C_DIM}resolving identity…${C_RESET}" >&2
 CLIENT_ID=$(curl -fsS --max-time 15 "${API_BASE}/api/config" 2>/dev/null \
   | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("githubOauthClientId") or "")
@@ -460,6 +534,11 @@ def post(url, data):
 
 def log(*a):
     print(*a, file=sys.stderr)
+
+_TTY = sys.stderr.isatty()
+def col(code): return code if _TTY else ""
+R = col("\033[0m"); B = col("\033[1m"); DIM = col("\033[2m"); UL = col("\033[4m")
+AMBER = col("\033[38;5;214m"); GREEN = col("\033[38;5;42m"); CYAN = col("\033[38;5;39m")
 
 def copy_to_clipboard(text):
     # Best-effort copy. Output suppressed so nothing pollutes the captured token.
@@ -517,21 +596,22 @@ if not device_code or not user_code:
 
 copied = copy_to_clipboard(user_code)
 log("")
-log("  GitHub sign-in — read-only identity (can't read your code, push, or delete)")
+log(f"  {B}GitHub sign-in{R}  {DIM}read-only identity — can't read your code, push, or delete{R}")
 log("")
-log("      code:  " + user_code + ("   (copied to clipboard)" if copied else ""))
+log(f"      {DIM}code{R}   {B}{AMBER}{user_code}{R}" + (f"   {GREEN}✓ copied to clipboard{R}" if copied else ""))
 log("")
 if tty_available():
-    log("  Press Enter to open GitHub in your browser" + (", then paste the code" if copied else "") + " ...")
+    log(f"  {B}Press Enter{R} to open GitHub in your browser" + (", then paste the code" if copied else "") + " …")
     wait_for_enter()
     if open_browser(verification_uri):
-        log("  opened GitHub — " + ("paste the code and click Authorize" if copied else "enter the code above and Authorize"))
+        action = "paste the code" if copied else "enter the code"
+        log(f"  {DIM}opened{R} {UL}{CYAN}{verification_uri}{R} {DIM}—{R} {action} and click {B}Authorize{R}")
     else:
-        log("  open " + verification_uri + " and enter the code above")
+        log(f"  open {UL}{CYAN}{verification_uri}{R} and enter the code above")
 else:
-    log("  open " + verification_uri + " and enter the code above")
+    log(f"  open {UL}{CYAN}{verification_uri}{R} and enter the code above")
 log("")
-log("  waiting for authorization...")
+log(f"  {DIM}waiting for authorization…{R}")
 
 deadline = time.time() + expires_in
 while time.time() < deadline:
@@ -571,17 +651,17 @@ else
   # Fallback: no OAuth app configured server-side. Derive the handle locally with
   # the user's existing gh login (transmits NOTHING but the resolved username).
   # NEVER `gh auth token` — we do not want their full-scope token anywhere.
-  echo "no OAuth client configured; deriving username locally via gh (no token sent)" >&2
+  echo "${C_DIM}no OAuth client configured; deriving username locally via gh (no token sent)${C_RESET}" >&2
   command -v gh >/dev/null 2>&1 || {
-    echo "gh is not installed and no OAuth client is configured" >&2
+    echo "${C_RED}gh is not installed and no OAuth client is configured${C_RESET}" >&2
     exit 1
   }
   LOGIN=$(gh api user --jq .login 2>/dev/null) || {
-    echo "gh is not logged in — run: gh auth login" >&2
+    echo "${C_RED}gh is not logged in — run: gh auth login${C_RESET}" >&2
     exit 1
   }
   [[ -n "$LOGIN" ]] || {
-    echo "could not determine GitHub username" >&2
+    echo "${C_RED}could not determine GitHub username${C_RESET}" >&2
     exit 1
   }
   RESPONSE=$(curl -sS -X POST "${API_BASE}/api/sync" \
@@ -595,20 +675,23 @@ fi
 # ---------------------------------------------------------------------------
 printf '%s' "$RESPONSE" | python3 -c '
 import json,sys
+tty=sys.stdout.isatty()
+def s(code): return code if tty else ""
+R=s("\033[0m"); B=s("\033[1m"); D=s("\033[2m"); UL=s("\033[4m")
+A=s("\033[38;5;214m"); GREEN=s("\033[38;5;42m"); CYAN=s("\033[38;5;39m"); ORANGE=s("\033[38;5;208m")
 try:
     d=json.load(sys.stdin)
 except Exception:
     print("unexpected server response", file=sys.stderr); sys.exit(1)
 if d.get("error"):
     print("sync failed: "+str(d.get("error")), file=sys.stderr); sys.exit(1)
+vl=(GREEN+"verified"+R) if d.get("verified") else (ORANGE+"unverified"+R)
 print("")
-print("  synced — rank #%s of %s  (%s)" % (
-    d.get("rank"), d.get("totalOnBoard"),
-    "verified" if d.get("verified") else "unverified"))
+print("  %ssynced%s  rank %s#%s%s of %s   (%s)"%(B+GREEN,R,B+A,d.get("rank"),R,d.get("totalOnBoard"),vl))
 if d.get("profileUrl"):
-    print("  profile: "+str(d.get("profileUrl")))
+    print("  %sprofile%s  %s%s%s"%(D,R,UL+CYAN,d.get("profileUrl"),R))
 st=d.get("shareText")
 if st:
     print("")
-    print(st)
+    print("  %s%s%s"%(A,st,R))
 '
