@@ -447,7 +447,7 @@ if [[ -n "$CLIENT_ID" ]]; then
   # GitHub OAuth device flow, scope read:user only. This token cannot read code,
   # push, or delete — it only proves identity.
   TOKEN=$(python3 - "$CLIENT_ID" <<'PY'
-import json, sys, time, urllib.request, urllib.parse
+import json, sys, time, urllib.request, urllib.parse, subprocess, shutil
 
 CLIENT_ID = sys.argv[1]
 
@@ -460,6 +460,47 @@ def post(url, data):
 
 def log(*a):
     print(*a, file=sys.stderr)
+
+def copy_to_clipboard(text):
+    # Best-effort copy. Output suppressed so nothing pollutes the captured token.
+    for cmd in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"], ["clip"]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode(), check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except Exception:
+                pass
+    return False
+
+def open_browser(url):
+    # This runs inside $(...), so any stray child stdout would corrupt the token
+    # — spawn the OS opener with stdout/stderr sent to /dev/null. macOS/Linux/WSL.
+    for cmd in (["open"], ["xdg-open"], ["wslview"]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.Popen(cmd + [url],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except Exception:
+                pass
+    return False
+
+def tty_available():
+    try:
+        open("/dev/tty").close()
+        return True
+    except Exception:
+        return False
+
+def wait_for_enter():
+    # stdin is the piped script under `curl | bash`, so read the keypress from
+    # the controlling terminal directly.
+    try:
+        with open("/dev/tty") as tty:
+            tty.readline()
+    except Exception:
+        pass
 
 try:
     dc = post("https://github.com/login/device/code", {"client_id": CLIENT_ID, "scope": "read:user"})
@@ -474,10 +515,21 @@ expires_in = int(dc.get("expires_in", 900) or 900)
 if not device_code or not user_code:
     log("unexpected device-code response"); sys.exit(1)
 
+copied = copy_to_clipboard(user_code)
 log("")
-log("  Authorize tokenmaxxers (read-only identity, scope read:user):")
-log("    1) open " + verification_uri)
-log("    2) enter code  " + user_code)
+log("  GitHub sign-in — read-only identity (can't read your code, push, or delete)")
+log("")
+log("      code:  " + user_code + ("   (copied to clipboard)" if copied else ""))
+log("")
+if tty_available():
+    log("  Press Enter to open GitHub in your browser" + (", then paste the code" if copied else "") + " ...")
+    wait_for_enter()
+    if open_browser(verification_uri):
+        log("  opened GitHub — " + ("paste the code and click Authorize" if copied else "enter the code above and Authorize"))
+    else:
+        log("  open " + verification_uri + " and enter the code above")
+else:
+    log("  open " + verification_uri + " and enter the code above")
 log("")
 log("  waiting for authorization...")
 

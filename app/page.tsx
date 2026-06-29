@@ -3,6 +3,11 @@ import { SyncCommand } from '@/components/SyncCommand'
 import { Leaderboard } from '@/components/Leaderboard'
 import { Card, SectionLabel } from '@/components/ui'
 
+// Render live on every request instead of freezing the leaderboard at build time
+// (that static prerender was the "stuck cache"). If traffic ever gets heavy,
+// swap this for ISR: `export const revalidate = 10`.
+export const dynamic = 'force-dynamic'
+
 async function getLeaderboard(): Promise<Maxxer[]> {
   try {
     const supabase = getSupabaseAdmin()
