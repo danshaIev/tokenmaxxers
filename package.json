@@ -1,0 +1,32 @@
+{
+  "name": "tokenmaxxers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Public leaderboard for Claude Code token maxxers",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "setup:deploy": "bash scripts/setup-deploy.sh"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "next": "^15.5.16",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.17",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "autoprefixer": "^10.5.0",
+    "postcss": "^8.5.10",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.4"
+  }
+}

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# One-time production setup for tokenmaxxers.dev
+set -euo pipefail
+
+echo "tokenmaxxers.dev — deploy checklist"
+echo ""
+echo "1. Supabase (free): https://supabase.com/dashboard"
+echo "   - Create project"
+echo "   - SQL Editor → paste supabase/migrations/001_maxxers.sql → Run"
+echo "   - Settings → API → copy URL + service_role key"
+echo ""
+echo "2. Vercel env (project: tokenmaxxers):"
+echo "   vercel env add SUPABASE_URL production"
+echo "   vercel env add SUPABASE_SERVICE_ROLE_KEY production"
+echo "   vercel env add NEXT_PUBLIC_SITE_URL production"
+echo "   # use https://tokenmaxxers.dev once DNS is live"
+echo ""
+echo "3. Redeploy:"
+echo "   vercel deploy --prod"
+echo ""
+echo "4. DNS for tokenmaxxers.dev:"
+echo "   A record → 76.76.21.21 (Vercel)"
+echo ""
+echo "5. Dogfood:"
+echo "   curl -fsSL https://tokenmaxxers.dev/sync.sh | bash -s -- --dry-run"
+echo "   curl -fsSL https://tokenmaxxers.dev/sync.sh | bash"
+echo ""
+echo "Live preview (before custom domain): https://tokenmaxxers.vercel.app"
